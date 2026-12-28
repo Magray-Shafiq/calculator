@@ -10,21 +10,28 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Build symbols.json
+      - name: Build symbol files
         run: |
-          python3 - <<'EOF'
+          python3 - <<'PY'
           import gzip, json, urllib.request
-          url = 'https://assets.upstox.com/market-quote/instruments/exchange/NSE.json.gz'
-          req = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0'})
-          data = json.loads(gzip.decompress(urllib.request.urlopen(req).read()))
-          out = {i['trading_symbol']: i['instrument_key'] for i in data
+          base = 'https://assets.upstox.com/market-quote/instruments/exchange/'
+          def load(name):
+              req = urllib.request.Request(base + name, headers={'User-Agent': 'Mozilla/5.0'})
+              return json.loads(gzip.decompress(urllib.request.urlopen(req).read()))
+          nse = {i['trading_symbol']: i['instrument_key'] for i in load('NSE.json.gz')
                  if i.get('segment') == 'NSE_EQ' and i.get('instrument_type') in ('EQ', 'BE')}
-          assert len(out) > 1000
-          json.dump(out, open('symbols.json', 'w'))
-          EOF
+          bse = {}
+          for i in load('BSE.json.gz'):
+              if i.get('segment') == 'BSE_EQ':
+                  bse[i['trading_symbol']] = i['instrument_key']
+                  bse[str(i.get('exchange_token'))] = i['instrument_key']
+          assert len(nse) > 1000 and len(bse) > 1000
+          json.dump(nse, open('symbols.json', 'w'))
+          json.dump(bse, open('bse.json', 'w'))
+          PY
       - name: Save
         run: |
           git config user.name github-actions
           git config user.email github-actions@github.com
-          git add symbols.json
+          git add symbols.json bse.json
           git diff --cached --quiet || (git commit -m "Update symbols" && git push)
