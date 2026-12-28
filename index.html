@@ -99,7 +99,7 @@ rr:[num('en','Entry price',100)+num('sl','Stop loss price',95)+num('tg','Target 
   const R=Math.abs(t-e)/Math.abs(e-s);
   return row('Trade side',t>e?'Long':'Short')+row('Risk : Reward','1 : '+fmt(R),'big')+row('Win rate needed to break even (before fees)',fmt(100/(1+R))+'%');
 }],
-cross:[`<label>Closing prices, oldest first (space or new line between them, no commas inside a number)<textarea id="px" rows="6"></textarea></label><label>Type<select id="ty"><option value="ema">EMA</option><option value="sma">SMA</option></select></label><div class="two">${num('fa','Fast period',9)}${num('sw','Slow period',21)}</div>`,()=>{
+cross:[`<label>Coin name (e.g. BTC, ETH, SOL)<input id="coin" value="BTC" autocapitalize="characters"></label><label>Timeframe<select id="tf"><option value="1d">1 day</option><option value="4h">4 hours</option><option value="1h">1 hour</option><option value="15m">15 minutes</option><option value="1w">1 week</option></select></label><button id="get" style="width:100%;margin-bottom:6px;background:#111827;color:#fff">Get result</button><p id="st" style="margin-bottom:10px;font-size:14px"></p><label>Closing prices, oldest first (space or new line between them, no commas inside a number)<textarea id="px" rows="6"></textarea></label><label>Type<select id="ty"><option value="ema">EMA</option><option value="sma">SMA</option></select></label><div class="two">${num('fa','Fast period',9)}${num('sw','Slow period',21)}</div>`,()=>{
   const a=$('#px').value.split(/[\s,;]+/).filter(Boolean).map(Number),f=g('fa'),s=g('sw');
   if(!(Number.isInteger(f)&&Number.isInteger(s)&&f>0&&s>f))return '<p class="warn">Slow period must be bigger than fast period.</p>';
   if(a.some(x=>!(x>0)))return '<p class="warn">Use only positive numbers.</p>';
@@ -112,7 +112,7 @@ cross:[`<label>Closing prices, oldest first (space or new line between them, no 
     if(before<=0&&now>0)last=`Upward, ${n-i} candles ago`;
     if(before>=0&&now<0)last=`Downward, ${n-i} candles ago`;
   }
-  return row('Last crossover',last,'big')+row('Fast average',fmt(F[n]))+row('Slow average',fmt(S[n]))+row('RSI (14)',fmt(rsi(a)),'big')+row('Prices used',a.length);
+  return row('Now',F[n]>S[n]?'Fast is above slow (bullish)':'Fast is below slow (bearish)','big')+row('Last crossover',last,'big')+row('Fast average',fmt(F[n]))+row('Slow average',fmt(S[n]))+row('RSI (14)',fmt(rsi(a)),'big')+row('Prices used',a.length);
 }],
 sip:[num('am','Monthly investment',5000)+num('rt','Expected return % per year',12)+num('yr','Years',10),()=>{
   const P=g('am'),i=g('rt')/1200,n=Math.round(g('yr')*12);
@@ -178,7 +178,27 @@ document.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{
   $('#one').hidden=tab==='avg';$('#many').hidden=$('#sideBox').hidden=tab!=='avg';
   calc();
 });
-document.addEventListener('input',calc);
+// Live candles from Binance public market data (USDT spot pairs)
+async function getPrices(){
+  const c=$('#coin').value.trim().toUpperCase().replace(/[\/\- ]?USDT$/,''),tf=$('#tf').value,st=$('#st');
+  if(!/^[A-Z0-9]{2,15}$/.test(c)){st.textContent='Enter a coin name like BTC.';return}
+  st.textContent='Loading…';$('#px').value='';calc();
+  try{
+    const r=await fetch(`https://data-api.binance.vision/api/v3/klines?symbol=${c}USDT&interval=${tf}&limit=500`);
+    if(r.status===400){st.textContent=c+'USDT was not found.';return}
+    if(!r.ok)throw Error();
+    const k=(await r.json()).filter(x=>x[6]<Date.now());
+    if(c!==$('#coin').value.trim().toUpperCase().replace(/[\/\- ]?USDT$/,'')||tf!==$('#tf').value)return;
+    $('#px').value=k.map(x=>+x[4]).join(' ');
+    st.textContent=`${c}/USDT, ${tf} closed candles from Binance spot. Prices are in USDT.`;
+    calc();
+  }catch(e){st.textContent='Could not get prices. Check your internet and try again.'}
+}
+document.addEventListener('click',e=>{if(e.target.id==='get')getPrices()});
+document.addEventListener('input',e=>{
+  if(e.target.id==='coin'||e.target.id==='tf'){$('#px').value='';$('#st').textContent=''}
+  calc();
+});
 calc();
 </script>
 </body>
