@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Magray Calculators</title>
+<style>
+*{box-sizing:border-box;margin:0}
+body{font:16px/1.5 system-ui,sans-serif;background:#f4f6f9;color:#111827;padding:16px;max-width:560px;margin:auto}
+h1{font-size:24px;margin-bottom:12px}
+.tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:12px}textarea{display:block;width:100%;font:inherit;padding:10px;border:1px solid #d1d5db;border-radius:8px}
+button{flex:1;font:inherit;padding:10px;border:1px solid #d1d5db;border-radius:8px;background:#fff;color:#111827}
+button.on{background:#111827;color:#fff}
+.box{background:#fff;border-radius:12px;padding:16px;margin-bottom:12px}
+label{display:block;font-size:14px;margin-bottom:10px}
+input,select{display:block;width:100%;font:inherit;padding:10px;border:1px solid #d1d5db;border-radius:8px;margin-top:3px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.r{display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-bottom:1px solid #eee}
+.big{font-size:19px;font-weight:700;color:#b42318}
+small{color:#5b6475;display:block;margin-top:10px}
+.warn{color:#b42318;font-weight:600}
+[hidden]{display:none}
+</style>
+</head>
+<body>
+<h1>Magray Calculators</h1>
+<div class="tabs">
+<button data-t="long" class="on">Long</button><button data-t="short">Short</button><button data-t="avg">Average</button><button data-t="size">Position size</button><button data-t="rr">Risk : Reward</button><button data-t="cross">Crossover + RSI</button><button data-t="sip">SIP</button><button data-t="lump">Lumpsum</button><button data-t="emi">EMI</button>
+</div>
+
+<div class="box" id="extra" hidden></div>
+<div class="box" id="fut">
+<label id="sideBox" hidden>Side<select id="side"><option value="long">Long</option><option value="short">Short</option></select></label>
+<label>Leverage (x)<input id="lev" type="number" inputmode="decimal" value="5"></label>
+<div id="one">
+<label>Entry price (market or limit)<input id="entry" type="number" inputmode="decimal" value="100"></label>
+<label>Your margin<input id="margin" type="number" inputmode="decimal" value="1000"></label>
+<label>Net profit you want<input id="profit" type="number" inputmode="decimal" value="200"></label>
+<div class="two">
+<label>Fee % per side<input id="fee" type="number" inputmode="decimal" value="0.05"></label>
+<label>GST on fee %<input id="gst" type="number" inputmode="decimal" value="18"></label>
+</div>
+</div>
+<div id="many" hidden>
+<div class="two">
+<label>1st price<input class="p" type="number" inputmode="decimal" value="100"></label>
+<label>1st margin<input class="m" type="number" inputmode="decimal" value="1000"></label>
+<label>2nd price<input class="p" type="number" inputmode="decimal" value="90"></label>
+<label>2nd margin<input class="m" type="number" inputmode="decimal" value="1000"></label>
+<label>3rd price (optional)<input class="p" type="number" inputmode="decimal"></label>
+<label>3rd margin<input class="m" type="number" inputmode="decimal"></label>
+</div>
+</div>
+<label>Maintenance margin %<input id="mmr" type="number" inputmode="decimal" value="0.5"></label>
+</div>
+
+<div class="box" id="out"></div>
+<small id="note">Estimate for isolated margin, USDT-style contracts. Funding charges and taxes on profit are not included. Fee, GST and maintenance margin vary, so check your exchange. The liquidation price shown by your exchange is the one that counts.</small>
+
+<script>
+const $=s=>document.querySelector(s);
+let tab='long';
+const note=$('#note').textContent;
+const fmt=n=>n.toLocaleString('en-IN',{maximumFractionDigits:n<1?8:n<100?4:2});
+const row=(a,b,c='')=>`<div class="r"><span>${a}</span><span class="${c}">${b}</span></div>`;
+// Isolated margin liquidation price
+const liq=(side,e,L,m)=>side==='long'?e*(1-1/L)/(1-m):e*(1+1/L)/(1+m);
+
+
+const num=(id,label,v)=>`<label>${label}<input id="${id}" type="number" inputmode="decimal" value="${v}"></label>`;
+const g=id=>+$('#'+id).value;
+function series(a,n,type){
+  const out=[];let e;
+  for(let i=n-1;i<a.length;i++){
+    const sma=a.slice(i-n+1,i+1).reduce((x,y)=>x+y,0)/n;
+    e=type==='sma'||e===undefined?sma:a[i]*2/(n+1)+e*(1-2/(n+1));
+    out[i]=e;
+  }
+  return out;
+}
+function rsi(a,n=14){
+  let up=0,dn=0;
+  for(let i=1;i<a.length;i++){
+    const d=a[i]-a[i-1],u=Math.max(d,0),l=Math.max(-d,0);
+    if(i<=n){up+=u/n;dn+=l/n}else{up=(up*(n-1)+u)/n;dn=(dn*(n-1)+l)/n}
+  }
+  return up+dn?100*up/(up+dn):50;
+}
+const EX={
+size:[num('cap','Your capital',10000)+num('risk','Risk per trade %',1)+num('en','Entry price',100)+num('sl','Stop loss price',95),()=>{
+  const c=g('cap'),r=g('risk'),e=g('en'),s=g('sl');
+  if(!(c>0&&r>0&&e>0&&s>0&&e!==s))return;
+  const q=c*r/100/Math.abs(e-s);
+  return row('Quantity',fmt(q),'big')+row('Position value',fmt(q*e))+row('Loss if stop is hit (before fees)',fmt(c*r/100))+row('Leverage needed',fmt(Math.max(1,q*e/c))+'x');
+}],
+rr:[num('en','Entry price',100)+num('sl','Stop loss price',95)+num('tg','Target price',115),()=>{
+  const e=g('en'),s=g('sl'),t=g('tg');
+  if(!(e>0&&s>0&&t>0&&(e-s)*(t-e)>0))return;
+  const R=Math.abs(t-e)/Math.abs(e-s);
+  return row('Trade side',t>e?'Long':'Short')+row('Risk : Reward','1 : '+fmt(R),'big')+row('Win rate needed to break even (before fees)',fmt(100/(1+R))+'%');
+}],
+cross:[`<label>Closing prices, oldest first (space or new line between them, no commas inside a number)<textarea id="px" rows="6"></textarea></label><label>Type<select id="ty"><option value="ema">EMA</option><option value="sma">SMA</option></select></label><div class="two">${num('fa','Fast period',9)}${num('sw','Slow period',21)}</div>`,()=>{
+  const a=$('#px').value.split(/[\s,;]+/).filter(Boolean).map(Number),f=g('fa'),s=g('sw');
+  if(!(Number.isInteger(f)&&Number.isInteger(s)&&f>0&&s>f))return '<p class="warn">Slow period must be bigger than fast period.</p>';
+  if(a.some(x=>!(x>0)))return '<p class="warn">Use only positive numbers.</p>';
+  const need=Math.max(s+1,15);
+  if(a.length<need)return `<p>Paste at least ${need} prices. You have ${a.length}. 100 or more is better.</p>`;
+  const F=series(a,f,$('#ty').value),S=series(a,s,$('#ty').value),n=a.length-1;
+  let last='No crossover in these prices';
+  for(let i=s;i<=n;i++){
+    const before=F[i-1]-S[i-1],now=F[i]-S[i];
+    if(before<=0&&now>0)last=`Upward, ${n-i} candles ago`;
+    if(before>=0&&now<0)last=`Downward, ${n-i} candles ago`;
+  }
+  return row('Last crossover',last,'big')+row('Fast average',fmt(F[n]))+row('Slow average',fmt(S[n]))+row('RSI (14)',fmt(rsi(a)),'big')+row('Prices used',a.length);
+}],
+sip:[num('am','Monthly investment',5000)+num('rt','Expected return % per year',12)+num('yr','Years',10),()=>{
+  const P=g('am'),i=g('rt')/1200,n=Math.round(g('yr')*12);
+  if(!(P>0&&i>=0&&n>0))return;
+  const v=i?P*((1+i)**n-1)/i*(1+i):P*n;
+  return row('Invested',fmt(P*n))+row('Estimated gain',fmt(v-P*n))+row('Estimated value',fmt(v),'big');
+}],
+lump:[num('am','One-time investment',100000)+num('rt','Expected return % per year',12)+num('yr','Years',10),()=>{
+  const P=g('am'),r=g('rt')/100,y=g('yr');
+  if(!(P>0&&r>=0&&y>0))return;
+  const v=P*(1+r)**y;
+  return row('Invested',fmt(P))+row('Estimated gain',fmt(v-P))+row('Estimated value',fmt(v),'big');
+}],
+emi:[num('am','Loan amount',500000)+num('rt','Interest % per year',10)+num('yr','Years',5),()=>{
+  const P=g('am'),i=g('rt')/1200,n=Math.round(g('yr')*12);
+  if(!(P>0&&i>=0&&n>0))return;
+  const e=i?P*i*(1+i)**n/((1+i)**n-1):P/n;
+  return row('Monthly EMI',fmt(e),'big')+row('Total interest',fmt(e*n-P))+row('Total payment',fmt(e*n));
+}]
+};
+function calc(){
+  if(EX[tab])$('#out').innerHTML=EX[tab][1]()||'<p class="warn">Check the numbers you entered.</p>';
+  else futures();
+}
+function futures(){
+  const L=+$('#lev').value,m=+$('#mmr').value/100,out=$('#out');
+  const bad=t=>out.innerHTML=`<p class="warn">${t}</p>`;
+  if(!(L>=1)||!(m>=0&&m<1))return bad('Enter a leverage of 1 or more and a valid maintenance margin.');
+  if(m>=1/L)return bad('Leverage is too high for this maintenance margin.');
+  if(tab!=='avg'){
+    const e=+$('#entry').value,M=+$('#margin').value,T=+$('#profit').value,f=$('#fee').value/100*(1+$('#gst').value/100);
+    if(!(e>0&&M>0&&T>=0&&f>=0&&f<1))return bad('Fill all boxes with positive numbers.');
+    const q=M*L/e,long=tab==='long';
+    const x=long?(T+q*e*(1+f))/(q*(1-f)):(q*e*(1-f)-T)/(q*(1+f));
+    const lp=liq(tab,e,L,m);
+    let h=row('Liquidation price',L===1&&long?'None at 1x':fmt(lp),'big')+row('Position size',fmt(M*L))+row('Quantity',fmt(q));
+    if(x>0)h+=row('Exit price for your profit',fmt(x),'big')+row('Price move needed',fmt(Math.abs(x-e)/e*100)+'%')+row('Total fees + GST',fmt(f*q*(e+x)));
+    else h+='<p class="warn">This profit is not possible on a short of this size.</p>';
+    out.innerHTML=h;return;
+  }
+  const side=$('#side').value,P=[...document.querySelectorAll('.p')],Mg=[...document.querySelectorAll('.m')];
+  let q=0,size=0,M=0,h='',warn='';
+  for(let i=0;i<P.length;i++){
+    const p=+P[i].value,mg=+Mg[i].value;
+    if(!P[i].value&&!Mg[i].value)continue;
+    if(!(p>0&&mg>0))return bad('Each entry needs both a price and a margin.');
+    if(q){
+      const old=liq(side,size/q,L,m);
+      if(L>1||side==='short')if(side==='long'?p<=old:p>=old)warn=`<p class="warn">Entry ${i+1} is beyond the earlier liquidation price (${fmt(old)}). The position would be liquidated before this order.</p>`;
+    }
+    q+=mg*L/p;size+=mg*L;M+=mg;
+    h+=row(`Liquidation after entry ${i+1}`,L===1&&side==='long'?'None at 1x':fmt(liq(side,size/q,L,m)));
+  }
+  if(!q)return bad('Add at least one entry.');
+  out.innerHTML=warn+row('Average entry price',fmt(size/q),'big')+row('Final liquidation price',L===1&&side==='long'?'None at 1x':fmt(liq(side,size/q,L,m)),'big')+row('Total margin',fmt(M))+row('Total quantity',fmt(q))+h;
+}
+document.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{
+  tab=b.dataset.t;
+  document.querySelectorAll('[data-t]').forEach(x=>x.classList.toggle('on',x===b));
+  const x=EX[tab];
+  $('#fut').hidden=!!x;$('#extra').hidden=!x;$('#extra').innerHTML=x?x[0]:'';
+  $('#note').textContent=x?'These are estimates, not financial advice. Returns are not guaranteed.':note;
+  $('#one').hidden=tab==='avg';$('#many').hidden=$('#sideBox').hidden=tab!=='avg';
+  calc();
+});
+document.addEventListener('input',calc);
+calc();
+</script>
+</body>
+</html>
