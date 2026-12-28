@@ -28,7 +28,7 @@ small{color:#5b6475;display:block;margin-top:10px}
 <body>
 <h1>Magray Calculators</h1>
 <div class="tabs">
-<button data-t="long" class="on">Long</button><button data-t="short">Short</button><button data-t="avg">Average</button><button data-t="size">Position size</button><button data-t="rr">Risk : Reward</button><button data-t="cross">Crossover + RSI</button><button data-t="sip">SIP</button><button data-t="lump">Lumpsum</button><button data-t="emi">EMI</button>
+<button data-t="long" class="on">Long</button><button data-t="short">Short</button><button data-t="avg">Average</button><button data-t="size">Position size</button><button data-t="rr">Risk : Reward</button><button data-t="cross">Crossover + RSI</button><button data-t="sip">SIP</button><button data-t="lump">Lumpsum</button><button data-t="emi">EMI</button><button data-t="sig">Signal</button>
 </div>
 
 <div class="box" id="extra" hidden></div>
@@ -136,6 +136,93 @@ emi:[num('am','Loan amount',500000)+num('rt','Interest % per year',10)+num('yr',
   return row('Monthly EMI',fmt(e),'big')+row('Total interest',fmt(e*n-P))+row('Total payment',fmt(e*n));
 }]
 };
+// Port of the user's Pine strategy, evaluated on closed candles only
+let sigHtml='';
+function strategy(k,useFilter){
+  const o=k.map(x=>+x[1]),h=k.map(x=>+x[2]),l=k.map(x=>+x[3]),c=k.map(x=>+x[4]),v=k.map(x=>+x[5]),N=c.length;
+  const rma=(a,n)=>{const r=[];let p,s=0;for(let i=0;i<a.length;i++){if(i<n){s+=a[i];if(i===n-1)p=s/n}else p=(p*(n-1)+a[i])/n;r[i]=p}return r};
+  const vwma=i=>{let a=0,b=0;for(let j=i-3;j<=i;j++){a+=c[j]*v[j];b+=v[j]}return a/b};
+  const smma=rma(c,13),base=rma(c,20),atr=rma(c.map((x,i)=>i?Math.max(h[i]-l[i],Math.abs(h[i]-c[i-1]),Math.abs(l[i]-c[i-1])):h[i]-l[i]),22);
+  const start=Date.parse('2020-04-01T00:00:00Z');
+  let ls,ss,dir=1,count=0,missed=false,pos=null,buy=null,sell=null,trades=0,wins=0,eq=1;
+  for(let i=21;i<N;i++){
+    const win=c.slice(i-21,i+1),a=3*atr[i];
+    let L=Math.max(...win)-a,S=Math.min(...win)+a;
+    const Lp=ls??L,Sp=ss??S,prev=dir;
+    ls=c[i-1]>Lp?Math.max(L,Lp):L;
+    ss=c[i-1]<Sp?Math.min(S,Sp):S;
+    dir=c[i]>Sp?1:c[i]<Lp?-1:dir;
+    const w=c.slice(i-19,i+1),mean=w.reduce((x,y)=>x+y,0)/20,sd=Math.sqrt(w.reduce((x,y)=>x+(y-mean)**2,0)/20);
+    const filter=!useFilter||l[i]<Math.min(...l.slice(i-5,i))||(c[i]-base[i])/sd<-1||l[i-2]>h[i]||Math.sin(k[i][0]/1e8)>0;
+    const V=vwma(i),P=vwma(i-1);
+    const buyL=smma[i]<V&&smma[i-1]>=P&&h[i]>smma[i]&&c[i]>V&&c[i]>smma[i];
+    const sellL=smma[i]>V&&smma[i-1]<=P&&o[i]>c[i];
+    const sB=prev===-1&&dir===1,sS=prev===1&&dir===-1;
+    if(sB||sS)count=0;
+    if(k[i][0]<start)continue;
+    const held=pos;
+    let entry='';
+    if(sB&&!held){if(filter)entry='Special Buy';else missed=true}
+    else if((buyL||sB)&&dir===1&&!held){if(filter||missed)entry='Forced Buy'}
+    if(entry){pos={i,price:c[i],name:entry};buy=pos;count++;missed=false}
+    if(held){
+      const exit=sS?'Special Sell':sellL&&count<2?'Sell Logic':'';
+      if(exit){
+        sell={i,price:c[i],name:exit};trades++;
+        const r=c[i]*(1-.0012)/(held.price*(1+.0012));
+        eq*=r;if(r>1)wins++;pos=null;
+      }
+    }
+  }
+  return{pos,buy,sell,trades,wins,ret:(eq-1)*100,dir,last:N-1};
+}
+const symbols={};
+// BSE or NSE candles from Upstox; names come from symbols.json built by GitHub Actions
+async function shareCandles(name,tf,ex){
+  if(!symbols[ex]){const r=await fetch(ex==='bse'?'bse.json':'symbols.json');if(!r.ok)throw Error();symbols[ex]=await r.json()}
+  const key=symbols[ex][name];
+  if(!key)return null;
+  const day=ms=>new Date(ms+19800000).toISOString().slice(0,10),now=Date.now();
+  const unit=tf==='1w'?'weeks':'days',years=tf==='1w'?15:8;
+  const r=await fetch(`https://api.upstox.com/v3/historical-candle/${encodeURIComponent(key)}/${unit}/1/${day(now)}/${day(now-years*31557600000)}`);
+  if(!r.ok)throw Error();
+  return (await r.json()).data.candles.reverse().map(x=>{
+    const t=Date.parse(x[0])+33300000; // 09:15 IST, the bar time TradingView uses
+    const end=Date.parse(x[0].slice(0,10)+'T15:30:00+05:30')+(tf==='1w'?4*86400000:0);
+    return[t,x[1],x[2],x[3],x[4],x[5],end-1];
+  }).filter(x=>x[6]<now);
+}
+async function getSignal(){
+  const mk=$('#mk').value,share=mk!=='crypto';
+  const c=share?$('#sc').value.trim().toUpperCase():$('#sc').value.trim().toUpperCase().replace(/[\/\- ]?USDT$/,''),tf=$('#stf').value,useF=$('#sf').value==='on';
+  const show=h=>{sigHtml=h;calc()};
+  if(!/^[A-Z0-9&\-]{1,20}$/.test(c))return show('<p class="warn">Enter a name like BTC or RELIANCE.</p>');
+  if(share&&tf!=='1d'&&tf!=='1w')return show('<p class="warn">For shares choose 1 day or 1 week.</p>');
+  show('<p>Loading…</p>');
+  try{
+    let k;
+    if(share){
+      k=await shareCandles(c,tf,mk);
+      if(!k)return show('<p class="warn">Share not found. Use the exchange symbol (e.g. RELIANCE, SBIN) or, on BSE, the scrip code (e.g. 500325).</p>');
+    }else{
+      const r=await fetch(`https://data-api.binance.vision/api/v3/klines?symbol=${c}USDT&interval=${tf}&limit=1000`);
+      if(r.status===400)return show(`<p class="warn">${c}USDT was not found.</p>`);
+      if(!r.ok)throw Error();
+      k=(await r.json()).filter(x=>x[6]<Date.now());
+    }
+    if(k.length<50)return show('<p class="warn">Not enough candles for this name and timeframe.</p>');
+    const z=strategy(k,useF);
+    const at=t=>t?`${t.name}<br>${fmt(t.price)} · ${(share?new Date(k[t.i][0]).toLocaleDateString('en-IN'):new Date(k[t.i][6]+1).toLocaleString('en-IN'))}`:'None';
+    const now=z.pos&&z.pos.i===z.last?'NEW BUY':z.sell&&z.sell.i===z.last?'NEW SELL':z.pos?'Holding (after Buy)':'No position (waiting for Buy)';
+    show(row(share?`${c} (${mk==='bse'?'BSE':'NSE'}) ${tf}, close ${fmt(+k[k.length-1][4])}`:`${c}/USDT ${tf}`,now,'big')+row('Trend',z.dir===1?'Up':'Down')+row('Last Buy',at(z.buy))+row('Last Sell',at(z.sell))+row('Closed trades',z.trades)+row('Winning trades',z.wins)+row('Total return after 0.12% fee per side',fmt(z.ret)+'%'));
+  }catch(e){show('<p class="warn">Could not get prices. Check your internet and try again.</p>')}
+}
+EX.sig=[`<label>Market<select id="mk"><option value="bse">BSE share</option><option value="share">NSE share</option><option value="crypto">Crypto</option></select></label><label>Name (RELIANCE, TCS or BTC)<input id="sc" value="RELIANCE" autocapitalize="characters"></label><label>Timeframe<select id="stf"><option value="1d">1 day</option><option value="4h">4 hours</option><option value="1h">1 hour</option><option value="15m">15 minutes</option><option value="1w">1 week</option></select></label><label>Buy filter<select id="sf"><option value="on">On (original script)</option><option value="off">Off (more Buy signals)</option></select></label><button id="sgo" style="width:100%;background:#111827;color:#fff">Get signal</button>`,()=>sigHtml||'<p>Press Get signal.</p>'];
+document.addEventListener('click',e=>{
+  if(e.target.id==='sgo')getSignal();
+  if(e.target.dataset&&e.target.dataset.t)sigHtml='';
+});
+document.addEventListener('input',e=>{if(['mk','sc','stf','sf'].includes(e.target.id)){sigHtml='';calc()}});
 function calc(){
   if(EX[tab])$('#out').innerHTML=EX[tab][1]()||'<p class="warn">Check the numbers you entered.</p>';
   else futures();
