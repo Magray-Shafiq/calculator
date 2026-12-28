@@ -1,8 +1,15 @@
 <meta name="viewport" content="width=device-width">
 <h2 id="o">Loading</h2>
 <script>
-fetch('https://api.upstox.com/v3/historical-candle/NSE_EQ%7CINE002A01018/days/1/2026-12-24/2026-12-01')
-.then(r=>r.json())
-.then(d=>o.textContent='OK: '+d.data.candles.length+' candles')
-.catch(e=>o.textContent='BLOCKED: '+e.message)
+(async()=>{
+try{
+const r=await fetch('https://assets.upstox.com/market-quote/instruments/exchange/NSE.json.gz');
+let b=new Uint8Array(await r.arrayBuffer());
+let s=new Blob([b]).stream();
+if(b[0]===31&&b[1]===139)s=s.pipeThrough(new DecompressionStream('gzip'));
+const d=await new Response(s).json();
+const x=d.find(i=>i.segment==='NSE_EQ'&&i.trading_symbol==='RELIANCE');
+o.textContent='OK: '+x.instrument_key;
+}catch(e){o.textContent='BLOCKED: '+e.message}
+})();
 </script>
