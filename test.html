@@ -1,0 +1,8 @@
+<meta name="viewport" content="width=device-width">
+<h2 id="o">Loading</h2>
+<script>
+fetch('https://api.upstox.com/v3/historical-candle/NSE_EQ%7CINE002A01018/days/1/2026-12-24/2026-12-01')
+.then(r=>r.json())
+.then(d=>o.textContent='OK: '+d.data.candles.length+' candles')
+.catch(e=>o.textContent='BLOCKED: '+e.message)
+</script>
