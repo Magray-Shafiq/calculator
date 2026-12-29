@@ -28,7 +28,7 @@ small{color:#5b6475;display:block;margin-top:10px}
 <body>
 <h1>Magray Calculators</h1>
 <div class="tabs">
-<button data-t="long" class="on">Long</button><button data-t="short">Short</button><button data-t="avg">Average</button><button data-t="size">Position size</button><button data-t="rr">Risk : Reward</button><button data-t="cross">Crossover + RSI</button><button data-t="sip">SIP</button><button data-t="lump">Lumpsum</button><button data-t="emi">EMI</button><button data-t="sig">Signal</button>
+<button data-t="shop" style="grid-column:1/-1">Shop / دکاندار</button><button data-t="long" class="on">Long</button><button data-t="short">Short</button><button data-t="avg">Average</button><button data-t="size">Position size</button><button data-t="rr">Risk : Reward</button><button data-t="cross">Crossover + RSI</button><button data-t="sip">SIP</button><button data-t="lump">Lumpsum</button><button data-t="emi">EMI</button><button data-t="sig">Signal</button>
 </div>
 
 <div class="box" id="extra" hidden></div>
@@ -289,7 +289,14 @@ document.addEventListener('input',e=>{
   if(e.target.id==='coin'||e.target.id==='tf'){$('#px').value='';$('#st').textContent=''}
   calc();
 });
-calc();
+// Shopkeeper: weight from money, and money from weight
+EX.shop=[num('rate','Price of 1 kg (₹) / ایک کلو کی قیمت',100)+num('cash','Customer gives (₹) / گاہک کے پیسے',50)+num('grams','Weight on scale, grams / وزن (گرام)',750),()=>{
+  const r=g('rate'),c=g('cash'),w=g('grams');
+  if(!(r>0&&c>=0&&w>=0))return;
+  const gm=c/r*1000,kg=gm>=1000?` (${+(gm/1000).toFixed(3)} kg)`:'';
+  return row('Weigh this much / اتنا تولیں',`${+gm.toFixed(1)} g${kg}`,'big')+row('Take from customer / گاہک سے لیں','₹'+(+(w/1000*r).toFixed(2)),'big');
+}];
+document.querySelector('[data-t="shop"]').onclick();
 </script>
 <script>if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');</script>
 </body>
