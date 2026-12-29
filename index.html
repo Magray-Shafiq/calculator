@@ -23,6 +23,12 @@ input,select{display:block;width:100%;font:inherit;padding:10px;border:1px solid
 small{color:#5b6475;display:block;margin-top:10px}
 .warn{color:#b42318;font-weight:600}
 [hidden]{display:none}
+.sh{border-radius:14px;padding:12px;margin-bottom:12px;color:#fff}.sh>b{display:block;font-size:24px;font-weight:800;margin-bottom:6px}
+.sh input{font-size:30px;font-weight:800;text-align:center;border:0;background:#fff;color:#111827}.sh label{font-size:18px;font-weight:800;margin:0}
+.s1{background:#6d28d9}.s2{background:#047857}.s3{background:#c2410c}#clr{width:100%;font-weight:800;font-size:18px;background:#e5e7eb}
+.res{border-radius:14px;padding:14px;margin-bottom:10px;text-align:center;color:#fff}.res span{display:block;font-size:20px;font-weight:800}.res strong{display:block;font-size:40px;line-height:1.3}
+.r1{background:#1d4ed8}.r2{background:#be123c}
+[data-t="shop"]{font-size:20px;font-weight:800;background:#f59e0b;border-color:#f59e0b}
 </style>
 </head>
 <body>
@@ -264,7 +270,7 @@ document.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{
   document.querySelectorAll('[data-t]').forEach(x=>x.classList.toggle('on',x===b));
   const x=EX[tab];
   $('#fut').hidden=!!x;$('#extra').hidden=!x;$('#extra').innerHTML=x?x[0]:'';
-  $('#note').textContent=x?'These are estimates, not financial advice. Returns are not guaranteed.':note;
+  $('#note').textContent=tab==='shop'?'':x?'These are estimates, not financial advice. Returns are not guaranteed.':note;
   $('#one').hidden=tab==='avg';$('#many').hidden=$('#sideBox').hidden=tab!=='avg';
   calc();
 });
@@ -290,12 +296,15 @@ document.addEventListener('input',e=>{
   calc();
 });
 // Shopkeeper: weight from money, and money from weight
-EX.shop=[num('rate','Price of 1 kg (₹) / ایک کلو کی قیمت',100)+num('cash','Customer gives (₹) / گاہک کے پیسے',50)+num('grams','Weight on scale, grams / وزن (گرام)',750),()=>{
-  const r=g('rate'),c=g('cash'),w=g('grams');
-  if(!(r>0&&c>=0&&w>=0))return;
-  const gm=c/r*1000,kg=gm>=1000?` (${+(gm/1000).toFixed(3)} kg)`:'';
-  return row('Weigh this much / اتنا تولیں',`${+gm.toFixed(1)} g${kg}`,'big')+row('Take from customer / گاہک سے لیں','₹'+(+(w/1000*r).toFixed(2)),'big');
+const box=(cls,label,inner)=>`<div class="sh ${cls}"><b>${label}</b>${inner}</div>`;
+const big=(id,ph,v='')=>`<input id="${id}" type="number" inputmode="decimal" min="0" placeholder="${ph}" value="${v}">`;
+EX.shop=[box('s1','RATE/KG',big('rate','₹',100))+box('s2','₹',big('cash','₹'))+box('s3','WEIGHT',`<div class="two"><label>KG${big('kg','0')}</label><label>GRAM${big('gm','0')}</label></div>`)+'<button id="clr">✕ CLEAR</button>',()=>{
+  const r=g('rate'),c=g('cash'),w=g('kg')+g('gm')/1000;
+  if(!(r>0&&c>=0&&w>=0))return '<p class="warn">RATE/KG ?</p>';
+  const t=Math.round(c/r*1000),k=Math.floor(t/1000),weigh=c?(k?k+' KG ':'')+(t%1000||!k?t%1000+' g':''):'—';
+  return `<div class="res r1"><span>WEIGHT · وزن دیں</span><strong>${weigh}</strong></div><div class="res r2"><span>₹ · پیسے لیں</span><strong>${w?'₹ '+(+(w*r).toFixed(2)).toLocaleString('en-IN'):'—'}</strong></div>`;
 }];
+document.addEventListener('click',e=>{if(e.target.id==='clr'){['cash','kg','gm'].forEach(i=>$('#'+i).value='');calc()}});
 document.querySelector('[data-t="shop"]').onclick();
 </script>
 <script>if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');</script>
